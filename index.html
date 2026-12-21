@@ -16,8 +16,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<script src="move.js?v=67"></script>
-<link rel="stylesheet" href="style.css?v=67">
+<script src="move.js?v=68"></script>
+<link rel="stylesheet" href="style.css?v=68">
 </head>
 <body>
 <div class="wrap">
@@ -39,7 +39,8 @@
     <div class="sec ro-hide">
       <h2 id="nextTitle">半荘の結果を入力</h2>
       <div class="panel">
-        <div class="row"><span class="hint">各メンバーの今回の席（東＝起家）をタップしてから、持ち点を百の位まで入れてください（例：25,000点なら「250」。下二桁の00は入力不要）。席は次の半荘に引き継がれます。回し打ちのときは「抜」で抜け番を選べます。</span></div>
+        <div id="tblBox" class="tblbox" hidden></div>
+        <div class="row" id="entryHint"><span class="hint">各メンバーの今回の席（東＝起家）をタップしてから、持ち点を百の位まで入れてください（例：25,000点なら「250」。下二桁の00は入力不要）。席は次の半荘に引き継がれます。回し打ちのときは「抜」で抜け番を選べます。</span></div>
         <div class="row">
           <div class="camrow">
             <button type="button" class="btn cam" id="camBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>卓の点数表示を撮影</button>
@@ -70,6 +71,7 @@
     <div class="sec">
       <div class="sechead"><h2>記録<span class="sub" id="gameCount"></span></h2><button type="button" class="btn ghost ro-hide" id="trashToggle">ゴミ箱</button></div>
       <div class="panel ro-hide" id="trashBox" hidden style="margin-bottom:10px"></div>
+      <div class="seg hfilter" id="histFilter" hidden></div>
       <div id="gameList"></div>
     </div>
   </section>
@@ -147,6 +149,10 @@
     <div class="sec">
       <h2>メンバー<span class="sub">席（東南西北）は半荘ごとに対局画面で決めます</span></h2>
       <div class="panel" style="margin-bottom:10px">
+        <div class="row"><span class="lbl">卓の数</span>
+          <div class="seg" id="segTables"><button type="button" data-v="1">1卓</button><button type="button" data-v="2">2卓（まわし打ち）</button></div>
+          <span class="hint" id="tblHint"></span>
+        </div>
         <div class="row"><span class="lbl">メンバーの人数</span>
           <div class="seg" id="segMembers"></div>
           <span class="hint" id="memHint"></span>
@@ -304,10 +310,10 @@
     </div>
   </div>
 </dialog>
-<script src="config.js?v=67"></script>
-<script src="cloud.js?v=67"></script>
-<script src="ocr.js?v=67"></script>
-<script src="app.js?v=67"></script>
+<script src="config.js?v=68"></script>
+<script src="cloud.js?v=68"></script>
+<script src="ocr.js?v=68"></script>
+<script src="app.js?v=68"></script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>

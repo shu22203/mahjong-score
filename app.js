@@ -50,17 +50,27 @@ function normalize(){
   if(S.rules.tobi==null){ S.rules.tobi=false; S.rules.tobiPt=10; S.rules.tobiAt='neg'; }
   // 旧形式（起家だけ保存）からの移行
   S.games.forEach(g=>{ if(!g.seat){ const n=g.pts.length,d=g.dealer||0; g.seat=g.pts.map((_,p)=>(p-d+n)%n); delete g.dealer; } });
-  // メンバーは卓の人数〜6人。卓に入らない人は席が -1（抜け番）
-  S.members=Math.min(6,Math.max(S.rules.players,S.members||S.names.filter(x=>x).length||S.rules.players));
-  while(S.names.length<6) S.names.push('');
+  // 卓の数：1卓（メンバー3〜6人・抜け番あり）か2卓（同時に2卓を回す・メンバーは2卓分〜12人）
+  S.rules.tables=S.rules.tables===2?2:1;
+  // メンバーは卓の人数〜6人（2卓なら2卓分〜12人）。卓に入らない人は席が -1（抜け番・待機）
+  const T2n=S.rules.tables===2, minM=T2n?S.rules.players*2:S.rules.players;
+  S.members=Math.min(T2n?MAXM:6,Math.max(minM,S.members||S.names.filter(x=>x).length||minM));
+  while(S.names.length<(T2n?MAXM:6)) S.names.push('');
   if(!validSeat(S.seat)) S.seat=defaultSeat();
+  // B卓の席（2卓のとき）。同じ人が両方の卓に座らないようにする
+  if(!validSeat(S.seatB)) S.seatB=defaultSeatB();
+  S.seatB=S.seatB.map((w,i)=>S.seat[i]>=0?-1:w);
+  S.draftB=S.draftB||{};
+  S.tblCur=T2n&&S.tblCur===1?1:0;
   // 持ち点の入力は点数そのまま（25000）。以前の百点単位の入力途中データは消す
   if(S.draftV!==2&&S.draftV!==3){ S.draft={}; S.draftV=2; }
   // 符号を別に持っていた入力途中データを、符号つきの値にまとめる
   if(S.draftV===2){ Object.keys(S.draft).forEach(k=>{ const m=/^p(\d+)$/.exec(k); if(m&&S.draft['s'+m[1]]&&S.draft[k]!=='') S.draft[k]='-'+S.draft[k]; });
     Object.keys(S.draft).forEach(k=>{ if(/^s\d+$/.test(k)) delete S.draft[k]; }); S.draftV=3; }
 }
+const MAXM=12;  // 2卓のときのメンバーの上限
 function defaultSeat(){ return idSeat(S.members).map(i=>i<S.rules.players?i:-1); }
+function defaultSeatB(){ const n=S.rules.players; return idSeat(S.members).map(i=>S.rules.tables===2&&i>=n&&i<2*n?i-n:-1); }
 function validSeat(a){ if(!Array.isArray(a)||a.length!==S.members) return false; const n=S.rules.players;
   return a.every(w=>w===-1||(w>=0&&w<n))&&idSeat(n).every(w=>a.filter(x=>x===w).length<=1); }
 if(RO){ S=blankTable('',''); S.view='total'; }
@@ -73,7 +83,7 @@ normalize();
 // 共有する項目ごとに「最後に変えた時刻」を記録する（チップは1人ずつ）。
 // 共有の卓では、サーバーの内容と端末の内容のうち新しいほうを項目ごとに採用するので、
 // 古い内容を持った端末や、送る前に閉じた変更でチップなどが巻き戻らない。
-const SHARED_KEYS=['rules','names','members','seat','fee','archives'];
+const SHARED_KEYS=['rules','names','members','seat','seatB','fee','archives'];
 function stampChanges(){
   const now=Date.now(); S.ts=S.ts||{}; S.ts.chips=S.ts.chips||[]; const lk=S.lastKeys;
   SHARED_KEYS.forEach(k=>{ const c=canon(S[k]); if(lk&&lk[k]!==undefined&&lk[k]!==c) S.ts[k]=now; });
@@ -93,8 +103,14 @@ const $=id=>document.getElementById(id);
 const N=()=>S.rules.players;
 const M=()=>S.members;
 const names=()=>S.names.slice(0,M());
-const seated=()=>idSeat(M()).filter(p=>S.seat[p]>=0);
-const seatOK=()=>idSeat(N()).every(w=>S.seat.filter(x=>x===w).length===1);
+// 2卓のときは「いま入力している卓」（A卓=0・B卓=1）の席と入力途中の値を使う
+const T2=()=>S.rules.tables===2;
+const curT=()=>T2()?(S.tblCur||0):0;
+const SEAT=()=>curT()?S.seatB:S.seat;
+const DRAFT=()=>curT()?S.draftB:S.draft;
+const TBL=t=>'AB'[t]+'卓';
+const seated=()=>idSeat(M()).filter(p=>SEAT()[p]>=0);
+const seatOK=()=>idSeat(N()).every(w=>SEAT().filter(x=>x===w).length===1);
 const rate=()=>Number(S.rules.rate)||0;
 const RATE_PRESETS=['0.5','0.75','1','2'];
 const rateYen=()=>Math.round(rate()*1000)/10;   // 1000点あたりの円（0.75→75）
@@ -174,7 +190,7 @@ function renderHeader(){ renderSaveState();
     $('menuLbl').textContent=u?'ログアウト・メニュー':'ログイン・メニュー';
     $('menuLoginK').textContent=u?'出':'入'; $('menuLoginT').textContent=u?'ログアウト':'ログイン';
     $('menuLoginS').textContent=u?`${u.email||''} でログイン中`:'Googleアカウントでログイン'; }
-  $('modeLbl').textContent=(N()===4?'4人':'3人')+(M()>N()?`（${M()}人回し）`:'')+'・'+S.games.length+'半荘';
+  $('modeLbl').textContent=(N()===4?'4人':'3人')+(T2()?`×2卓（${M()}人）`:M()>N()?`（${M()}人回し）`:'')+'・'+S.games.length+'半荘';
   const umaTxt=r.uma==='none'?'なし':(r.uma==='custom'?u.map(x=>x>0?'+'+x:x).join('/'):(UMA_LBL3[r.uma]&&N()===3?UMA_LBL3[r.uma]:UMA_LBL[r.uma]));
   $('ruleChips').innerHTML=[
     `<span class="chip">レート <b>${r.rate}</b></span>`,
@@ -245,10 +261,11 @@ $('playersYes').addEventListener('click',async()=>{
   $('playersYes').disabled=false;
 });
 function switchPlayers(v){
-  const k=S.rules; S.rules=Object.assign(defaults(v),{rate:k.rate,round:k.round,tie:k.tie,chipInit:k.chipInit,chipPt:k.chipPt,kuitan:k.kuitan,atozuke:k.atozuke});
+  const k=S.rules; S.rules=Object.assign(defaults(v),{rate:k.rate,round:k.round,tie:k.tie,chipInit:k.chipInit,chipPt:k.chipPt,kuitan:k.kuitan,atozuke:k.atozuke,tables:k.tables});
   // メンバーの人数：名前が入っている人数に合わせる（4人麻雀→3人麻雀で名前が3人分なら3人に）
   const filled=S.names.slice(0,6).reduce((m,x,i)=>x&&x.trim()?i+1:m,0);
-  S.members=Math.max(v,v<4?filled:Math.max(S.members,filled)); S.games=[]; S.draft={}; S.seat=defaultSeat(); unsample();
+  S.members=Math.max(v,v<4?filled:Math.max(S.members,filled)); if(T2()) S.members=Math.min(MAXM,Math.max(S.members,2*v));
+  S.games=[]; S.draft={}; S.draftB={}; S.seat=defaultSeat(); S.seatB=defaultSeatB(); unsample();
 }
 bindSeg($('segRate'),v=>{ if(v==='custom'){ S.rules.rateCustom=true; setTimeout(()=>$('inRateYen').focus(),0); } else { S.rules.rateCustom=false; S.rules.rate=v; } });
 $('inRateYen').addEventListener('input',e=>{ const v=parseFloat(e.target.value.replace(/[^0-9.]/g,'')); if(v>0){ S.rules.rate=String(Math.round(v*10)/1000); update(); } });
@@ -266,25 +283,43 @@ bindSeg($('segTobiAt'),v=>{S.rules.tobiAt=v;});
 function usedMembers(){ return S.games.reduce((m,g)=>{ g.seat.forEach((w,i)=>{ if(w>=0) m=Math.max(m,i+1); }); return m; },0); }
 function renderPlayers(){
   const used=usedMembers();
-  $('segMembers').innerHTML=[3,4,5,6].filter(k=>k>=N()).map(k=>`<button type="button" data-v="${k}" ${k<used?'disabled':''}>${k}人</button>`).join('');
+  setSeg($('segTables'),S.rules.tables);
+  $('segTables').querySelector('[data-v="1"]').disabled=T2()&&used>6;
+  $('tblHint').textContent=T2()?`2つの卓で同時に${N()}人ずつ打ちます。誰がどちらの卓に座るかは、対局画面で半荘ごとに決めます。`+(used>6?'（記録に7人目以降が入っているので、1卓には戻せません）':''):'1つの卓で打ちます。メンバーが多いときは抜け番で回します。';
+  const opts=T2()?idSeat(MAXM+1).filter(k=>k>=2*N()):[3,4,5,6].filter(k=>k>=N());
+  $('segMembers').innerHTML=opts.map(k=>`<button type="button" data-v="${k}" ${k<used?'disabled':''}>${k}人</button>`).join('');
+  
   setSeg($('segMembers'),M());
-  $('memHint').textContent=(M()>N()?`${N()}人で打ち、毎回${M()-N()}人が抜け番になります。抜け番は半荘ごとに対局画面で選びます。`:'全員が毎回卓に入ります。')
+  $('memHint').textContent=(T2()?(M()>2*N()?`2卓で${2*N()}人が打ち、毎回${M()-2*N()}人が待機になります。`:'全員がどちらかの卓に入ります。')
+    :M()>N()?`${N()}人で打ち、毎回${M()-N()}人が抜け番になります。抜け番は半荘ごとに対局画面で選びます。`:'全員が毎回卓に入ります。')
     +(used>N()?`（記録に${used}人目まで入っているので、それより少なくはできません）`:'');
   if($('seatList').contains(document.activeElement)) return;
-  $('seatList').innerHTML=names().map((nm,i)=>`<div class="seat"><span class="tile sm" aria-label="メンバー${i+1}">${'一二三四五六'[i]}</span><label class="field"><input class="txt" id="name${i}" data-i="${i}" value="${esc(nm)}" placeholder="メンバー${i+1}の名前" maxlength="12" aria-label="メンバー${i+1}の名前"></label></div>`).join('');
+  $('seatList').innerHTML=names().map((nm,i)=>`<div class="seat"><span class="tile sm ${i>=9?'wide':''}" aria-label="メンバー${i+1}">${TILE_NUM[i]}</span><label class="field"><input class="txt" id="name${i}" data-i="${i}" value="${esc(nm)}" placeholder="メンバー${i+1}の名前" maxlength="12" aria-label="メンバー${i+1}の名前"></label></div>`).join('');
 }
+const TILE_NUM=['一','二','三','四','五','六','七','八','九','十','十一','十二'];
+function resizeSeats(k){
+  S.members=k; while(S.names.length<k) S.names.push('');
+  const fit=a=>{ const ns=(a||[]).slice(0,k); while(ns.length<k) ns.push(-1); return ns; };
+  const a=fit(S.seat); S.seat=validSeat(a)?a:defaultSeat();
+  const b=fit(S.seatB).map((w,i)=>S.seat[i]>=0?-1:w); S.seatB=validSeat(b)?b:defaultSeatB();
+}
+// 卓の数：1卓 ⇔ 2卓
+bindSeg($('segTables'),v=>{ v=Number(v); if(v===S.rules.tables) return;
+  if(v===1&&usedMembers()>6) return;
+  S.rules.tables=v; S.tblCur=0;
+  if(v===2){ resizeSeats(Math.min(MAXM,Math.max(M(),2*N()))); S.seatB=defaultSeatB().map((w,i)=>S.seat[i]>=0?-1:w); }
+  else resizeSeats(Math.min(6,M()));
+  unsample(); });
 $('segMembers').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return;
   const k=Number(b.dataset.v); if(k===M()) return;
-  S.members=k;
-  const ns=S.seat.slice(0,k); while(ns.length<k) ns.push(-1);
-  S.seat=validSeat(ns)?ns:defaultSeat();
+  resizeSeats(k);
   unsample(); update(); });  // チップは消さない（人数を戻せば元の枚数のまま）
 $('seatList').addEventListener('input',e=>{ const i=e.target.dataset.i; if(i==null) return; S.names[i]=e.target.value; unsample(); renderHeader(); save(); });
 
 /* ---------- game entry ---------- */
 // 持ち点：未入力の人は配給原点（25000など）のまま。入力した人だけ draft に値が入る
-const touched=i=>{ const d=S.draft['p'+i]; return d!=null&&d!==''&&d!=='-'&&!isNaN(parseInt(d,10)); };
-function parseDraft(i){ return touched(i)?parseInt(S.draft['p'+i],10):S.rules.start; }
+const touched=i=>{ const d=DRAFT()['p'+i]; return d!=null&&d!==''&&d!=='-'&&!isNaN(parseInt(d,10)); };
+function parseDraft(i){ return touched(i)?parseInt(DRAFT()['p'+i],10):S.rules.start; }
 /* −／＋で100点ずつ増減する入力欄（長押しで連続、続けると1000点ずつ。チップは1枚ずつのまま） */
 // 入力欄は百の位まで（下二桁は「00」固定）。例：250 と打つと 25,000点
 const hund=v=>v==null||v===''||isNaN(Number(v))?'':String(Math.round(Number(v)/100));
@@ -343,12 +378,20 @@ function bindStepper(box,get,set){
   box.addEventListener('focusout',e=>{ const inp=e.target; if(!(inp.tagName==='INPUT'&&inp.closest('.stp'))) return;
     if(!inp.dataset.typed&&inp.value==='') inp.value=inp.dataset.prev||''; });
 }
+const gamesOf=t=>S.games.filter(g=>(g.tbl||0)===t);
 function renderEntry(){
-  $('nextTitle').textContent=`第${S.games.length+1}半荘の持ち点`;
+  $('nextTitle').textContent=T2()?`${TBL(curT())} 第${gamesOf(curT()).length+1}半荘の持ち点`:`第${S.games.length+1}半荘の持ち点`;
+  renderTables();
   if($('entryList').contains(document.activeElement)) { checkSum(); return; }
   const n=N(), rot=M()>n;
-  $('entryList').innerHTML=idSeat(M()).map(i=>{ const out=S.seat[i]<0;
-    const winds=idSeat(n).map(w=>`<button type="button" class="wb ${w===0?'red':''}" data-p="${i}" data-w="${w}" aria-pressed="${S.seat[i]===w}" aria-label="${esc(nameOf(i))}を${WINDS[w]}家にする">${WINDS[w]}</button>`).join('')
+  if(T2()){ // 2卓：席は上の卓の図で決めるので、ここは座っている人の持ち点だけ
+    const sa=SEAT(), ps=seated().sort((a,b)=>sa[a]-sa[b]);
+    $('entryList').innerHTML=ps.length?ps.map(i=>`<div class="entry"><div class="nm">${esc(nameOf(i))}<small>${WINDS[sa[i]]}家</small></div>${stepperHTML('pt:'+i,parseDraft(i),!touched(i),esc(nameOf(i)),true)}</div>`).join('')
+      :'<div class="hint" style="padding:8px 2px">上の卓の図で、席に座る人を選んでください。</div>';
+    checkSum(); return;
+  }
+  $('entryList').innerHTML=idSeat(M()).map(i=>{ const out=SEAT()[i]<0;
+    const winds=idSeat(n).map(w=>`<button type="button" class="wb ${w===0?'red':''}" data-p="${i}" data-w="${w}" aria-pressed="${SEAT()[i]===w}" aria-label="${esc(nameOf(i))}を${WINDS[w]}家にする">${WINDS[w]}</button>`).join('')
       +(rot?`<button type="button" class="wb nuke" data-p="${i}" data-w="-1" aria-pressed="${out}" aria-label="${esc(nameOf(i))}を抜け番にする">抜</button>`:'');
     const pin=out?`<div class="pin outpin">抜け番</div>`
       :stepperHTML('pt:'+i,parseDraft(i),!touched(i),esc(nameOf(i)),true);
@@ -367,70 +410,159 @@ function checkSum(){
   $('saveGame').disabled=!(edited>0&&diff===0&&tobiOk);
   $('autoFill').disabled=edited!==n-1;
 }
-bindStepper($('entryList'),k=>parseDraft(Number(k.split(':')[1])),(k,v)=>{ S.draft['p'+k.split(':')[1]]=String(v); checkSum(); save(); });
+bindStepper($('entryList'),k=>parseDraft(Number(k.split(':')[1])),(k,v)=>{ DRAFT()['p'+k.split(':')[1]]=String(v); checkSum(); save(); });
 $('entryList').addEventListener('click',e=>{
   const w=e.target.closest('[data-w]');
   if(w){ // 席を入れ替え：選んだ風の人と交換
     const p=Number(w.dataset.p), nw=Number(w.dataset.w);
-    if(nw<0){ S.seat[p]=-1; }            // 抜け番にする（空いた風は別の人を選ぶ）
-    else { const q=S.seat.indexOf(nw); if(q>=0&&q!==p) S.seat[q]=S.seat[p]; S.seat[p]=nw; }
+    const sa=SEAT();
+    if(nw<0){ sa[p]=-1; }            // 抜け番にする（空いた風は別の人を選ぶ）
+    else { const q=sa.indexOf(nw); if(q>=0&&q!==p) sa[q]=sa[p]; sa[p]=nw; }
     unsample(); blur(); renderEntry(); if(scan) renderScan(); save(); return;
   }
 });
+/* ---------- 2卓：卓の図に席を置く ---------- */
+// 席（風）をタップしてから待機中の名前をタップ、または名前をタップしてから席をタップ。名前を席までドラッグしてもよい
+let selSlot=null, selChip=null, dragSuppress=false;
+const POS=['s','e','n','w'];  // 東＝手前、南＝右、西＝向かい、北＝左（反時計回り）
+function playedOf(p){ return S.games.filter(g=>g.seat&&g.seat[p]>=0&&g.pts[p]!=null).length; }
+function renderTables(){
+  const box=$('tblBox'), t2=T2(); box.hidden=!t2; $('entryHint').hidden=t2;
+  if(!t2){ box.innerHTML=''; return; }
+  const n=N(), cur=curT(), sa=SEAT(), other=cur?S.seat:S.seatB;
+  const tabs=[0,1].map(t=>{ const s=t?S.seatB:S.seat, k=s.filter(w=>w>=0).length;
+    return `<button type="button" data-tbl="${t}" aria-pressed="${t===cur}">${TBL(t)}<small>${k}/${n}人・${gamesOf(t).length}半荘</small></button>`; }).join('');
+  const slots=idSeat(4).map(w=>{
+    if(w>=n) return `<div class="slot pos-${POS[w]} void">空席</div>`;
+    const p=sa.indexOf(w), sel=selSlot===w;
+    return `<div class="slot pos-${POS[w]} ${p>=0?'filled':''} ${sel?'sel':''}" data-slot="${w}" role="button" tabindex="0" aria-label="${WINDS[w]}家：${p>=0?esc(nameOf(p)):'空き'}">
+      <span class="wd ${w===0?'red':''}">${WINDS[w]}</span>${p>=0?`<span class="who" data-drag="${p}">${esc(nameOf(p))}</span><button type="button" class="rm" data-rm="${p}" aria-label="${esc(nameOf(p))}を席から外す">×</button>`:`<span class="ph">${sel?'↓下から選ぶ':'空き'}</span>`}</div>`; }).join('');
+  const pool=idSeat(M()).filter(p=>sa[p]<0)
+    .sort((a,b)=>(other[a]>=0)-(other[b]>=0)||playedOf(a)-playedOf(b)||a-b)
+    .map(p=>{ const busy=other[p]>=0;
+      return `<button type="button" class="mchip ${selChip===p?'sel':''}" data-chip="${p}" ${busy?'disabled':''} aria-label="${esc(nameOf(p))}${busy?`（${TBL(1-cur)}に着席中）`:''}">${esc(nameOf(p))}<small>${busy?TBL(1-cur):playedOf(p)+'戦'}</small></button>`; }).join('');
+  const msg=selSlot!=null?`${WINDS[selSlot]}家に座る人を選んでください`:selChip!=null?`${esc(nameOf(selChip))}さんを置く席をタップしてください`:'席をタップしてから名前を選ぶか、名前を席までドラッグ';
+  box.innerHTML=`<div class="seg tblseg">${tabs}</div>
+    <div class="seatmap n${n}">${slots}<div class="tblc">${TBL(cur)}</div></div>
+    <div class="poolhd"><span class="lbl">待機中</span><span class="hint">${msg}</span></div>
+    <div class="pool" data-pool="1">${pool||'<span class="hint">全員どちらかの卓に座っています</span>'}</div>
+    <p class="hint" style="margin:6px 2px 0">名前の横の「3戦」などは、これまでに打った半荘数です（少ない人から順に並びます）。</p>`;
+}
+function placeAt(p,w){
+  const sa=SEAT(), other=curT()?S.seat:S.seatB; if(other[p]>=0) return;
+  const q=sa.indexOf(w), old=sa[p];
+  if(q>=0&&q!==p) sa[q]=old>=0?old:-1;  // 席を移るときは入れ替え、待機から入るときは元の人が待機に戻る
+  sa[p]=w; selSlot=selChip=null;
+  idSeat(M()).forEach(i=>{ if(sa[i]<0) delete DRAFT()['p'+i]; });  // 席を離れた人の入力途中の点数は消す
+  unsample(); blur(); renderEntry(); if(scan){ scan=null; $('scanBox').hidden=true; } save();
+}
+function unseat(p){ SEAT()[p]=-1; delete DRAFT()['p'+p]; selSlot=selChip=null; unsample(); renderEntry(); save(); }
+$('tblBox').addEventListener('click',e=>{
+  if(dragSuppress){ dragSuppress=false; return; }
+  const t=e.target.closest('[data-tbl]');
+  if(t){ const v=Number(t.dataset.tbl); if(v!==curT()){ S.tblCur=v; selSlot=selChip=null; scan=null; $('scanBox').hidden=true; blur(); renderEntry(); save(); } return; }
+  const rm=e.target.closest('[data-rm]'); if(rm){ unseat(Number(rm.dataset.rm)); return; }
+  const c=e.target.closest('[data-chip]');
+  if(c){ const p=Number(c.dataset.chip); if(selSlot!=null) placeAt(p,selSlot); else { selChip=selChip===p?null:p; renderTables(); } return; }
+  const sl=e.target.closest('[data-slot]');
+  if(sl){ const w=Number(sl.dataset.slot), occ=SEAT().indexOf(w);
+    if(selChip!=null) placeAt(selChip,w);
+    else if(selSlot!=null&&selSlot!==w&&SEAT().indexOf(selSlot)>=0){ placeAt(SEAT().indexOf(selSlot),w); }  // 席どうしを入れ替え
+    else { selSlot=selSlot===w?null:w; renderTables(); }
+    return; }
+});
+// ドラッグ：名前（待機中・席の上）を指で持って席へ。待機の欄へ落とすと席から外す
+(()=>{
+  let d=null;
+  $('tblBox').addEventListener('pointerdown',e=>{
+    const el=e.target.closest('.mchip:not([disabled]),[data-drag]'); if(!el) return;
+    d={p:Number(el.dataset.chip??el.dataset.drag),from:el.dataset.drag!=null?'seat':'pool',x:e.clientX,y:e.clientY,el,ghost:null,id:e.pointerId};
+  });
+  addEventListener('pointermove',e=>{
+    if(!d||e.pointerId!==d.id) return;
+    if(!d.ghost){ if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<8) return;
+      d.ghost=document.createElement('div'); d.ghost.className='dragghost'; d.ghost.textContent=nameOf(d.p); document.body.appendChild(d.ghost); d.el.classList.add('dragging'); }
+    e.preventDefault();
+    d.ghost.style.transform=`translate(${e.clientX}px,${e.clientY}px)`;
+    const over=document.elementFromPoint(e.clientX,e.clientY);
+    $('tblBox').querySelectorAll('.slot.over').forEach(x=>x.classList.remove('over'));
+    const sl=over&&over.closest&&over.closest('[data-slot]'); if(sl) sl.classList.add('over');
+  },{passive:false});
+  const end=e=>{
+    if(!d||e.pointerId!==d.id) return; const g=d; d=null;
+    if(!g.ghost) return;
+    g.ghost.remove(); dragSuppress=true; setTimeout(()=>{ dragSuppress=false; },350);
+    const over=e.type==='pointerup'?document.elementFromPoint(e.clientX,e.clientY):null;
+    const sl=over&&over.closest('[data-slot]'), pool=over&&over.closest('[data-pool]');
+    if(sl) placeAt(g.p,Number(sl.dataset.slot));
+    else if(pool&&g.from==='seat') unseat(g.p);
+    else renderTables();
+  };
+  addEventListener('pointerup',end); addEventListener('pointercancel',end);
+})();
 /* 飛び賞：飛んだ人ごとに「飛ばした人」を選ぶ。全員選び終わるまで記録できない */
 function bustedInDraft(){ return S.rules.tobi?seated().filter(p=>touched(p)&&isBust(parseDraft(p))):[]; }
 function renderTobi(){
   const busted=bustedInDraft(), box=$('tobiBox');
-  S.draft.tobi=S.draft.tobi||{};
-  Object.keys(S.draft.tobi).forEach(p=>{ if(!busted.includes(Number(p))) delete S.draft.tobi[p]; });
+  const D=DRAFT(); D.tobi=D.tobi||{};
+  Object.keys(D.tobi).forEach(p=>{ if(!busted.includes(Number(p))) delete D.tobi[p]; });
   box.hidden=!busted.length;
   if(!busted.length){ box.innerHTML=''; return true; }
   const T=fix(tobiPt());
-  box.innerHTML=busted.map(p=>{ const sel=S.draft.tobi[p];
+  box.innerHTML=busted.map(p=>{ const sel=D.tobi[p];
     const opts=seated().filter(q=>q!==p).map(q=>`<button type="button" data-tb="${p}" data-v="${q}" aria-pressed="${String(sel)===String(q)}">${esc(nameOf(q))}</button>`).join('')
       +`<button type="button" data-tb="${p}" data-v="none" aria-pressed="${sel==='none'}">なし</button>`;
     return `<div><div class="q"><b>${esc(nameOf(p))}</b>が飛び（−${T}pt）。飛ばしたのは？</div><div class="seg">${opts}</div></div>`; }).join('')
     +'<div class="hint">「なし」は流局の罰符などで飛んだとき用です（飛び賞は移動しません）。</div>';
-  return busted.every(p=>S.draft.tobi[p]!=null);
+  return busted.every(p=>D.tobi[p]!=null);
 }
 $('tobiBox').addEventListener('click',e=>{ const b=e.target.closest('[data-tb]'); if(!b) return;
-  S.draft.tobi=S.draft.tobi||{}; S.draft.tobi[b.dataset.tb]=b.dataset.v==='none'?'none':Number(b.dataset.v); checkSum(); save(); });
+  const D=DRAFT(); D.tobi=D.tobi||{}; D.tobi[b.dataset.tb]=b.dataset.v==='none'?'none':Number(b.dataset.v); checkSum(); save(); });
 $('autoFill').addEventListener('click',()=>{
   const n=N(), ps=seated(), left=ps.filter(p=>!touched(p)); if(left.length!==1) return;
   const miss=left[0], rest=S.rules.start*n-ps.filter(p=>p!==miss).reduce((a,p)=>a+parseDraft(p),0);
-  S.draft['p'+miss]=String(rest);
+  DRAFT()['p'+miss]=String(rest);
   blur(); renderEntry(); save();
 });
-$('clearEntry').addEventListener('click',()=>{ S.draft={}; blur(); renderEntry(); save(); });
+const clearDraft=()=>{ if(curT()) S.draftB={}; else S.draft={}; };
+$('clearEntry').addEventListener('click',()=>{ clearDraft(); blur(); renderEntry(); save(); });
 let freshId=null;
 $('saveGame').addEventListener('click',()=>{
   if(!seatOK()) return;
-  const pts=idSeat(M()).map(p=>S.seat[p]>=0?parseDraft(p):null);
+  const sa=SEAT(), pts=idSeat(M()).map(p=>sa[p]>=0?parseDraft(p):null);
   if(!seated().some(touched)) return;
   unsample();
   const id=S.cloud?uuid():(S.games.reduce((m,g)=>Math.max(m,Number(g.id)||0),0))+1;
-  const tobi={}; bustedInDraft().forEach(p=>{ tobi[p]=S.draft.tobi[p]; });
-  const game={id,seat:S.seat.slice(),pts,t:Date.now(),...(Object.keys(tobi).length?{tobi}:{})};
+  const tobi={}; bustedInDraft().forEach(p=>{ tobi[p]=DRAFT().tobi[p]; });
+  const game={id,seat:sa.slice(),pts,t:Date.now(),...(Object.keys(tobi).length?{tobi}:{}),...(curT()?{tbl:1}:{})};
   S.games.push(game);
-  freshId=id; S.draft={};
+  freshId=id; clearDraft();
   blur(); update();
   if(S.cloud) Sync.addGame(game);
 });
 
 /* ---------- history ---------- */
 let confirmDel=null;
+let histF='all';  // 2卓のときの記録の絞り込み（all / 0 / 1）
 function renderGames(){
   $('gameCount').textContent=S.games.length?`${S.games.length}半荘`:'';
+  const hf=$('histFilter'); hf.hidden=!T2()||!S.games.length;
+  if(T2()){ hf.innerHTML=[['all','すべて'],['0','A卓'],['1','B卓']].map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${histF===v}">${l}</button>`).join(''); }
   if(!S.games.length){ $('gameList').innerHTML='<div class="panel empty">まだ記録がありません。上で席と持ち点を入れて記録してください。</div>'; return; }
-  $('gameList').innerHTML=S.games.slice().reverse().map((g,ri)=>{
-    const no=S.games.length-ri, c=calc(g), dealer=g.seat.indexOf(0);
+  // 卓ごとの番号（A卓 第3半荘 など）
+  const tno={}, cnt=[0,0]; S.games.forEach(g=>{ const t=g.tbl||0; tno[g.id]=++cnt[t]; });
+  const list=S.games.map((g,i)=>[g,i]).filter(([g])=>!T2()||histF==='all'||String(g.tbl||0)===histF);
+  if(!list.length){ $('gameList').innerHTML='<div class="panel empty">この卓の記録はまだありません。</div>'; return; }
+  $('gameList').innerHTML=list.reverse().map(([g,gi])=>{
+    const c=calc(g), dealer=g.seat.indexOf(0), title=T2()?`${TBL(g.tbl||0)} 第${tno[g.id]}半荘`:`第${gi+1}半荘`;
     const rows=c.order.map(p=>`<div class="r"><span class="tile sm">${RANKK[c.rank[p]]}</span><span>${esc(nameOf(p))}<span class="wind">${WINDS[g.seat[p]]}</span>${c.tied.has(p)?'<span class="tieNote">同点</span>':''}${c.tobi.some(([x])=>x===p)?'<span class="tieNote">飛び</span>':''}</span><span class="raw">${fmtPts(g.pts[p])}</span><span class="pt ${cls(c.score[p])}">${fmtPt(c.score[p])}</span></div>`).join('');
     const tm=new Date(g.t); const hm=tm.getHours()+':'+String(tm.getMinutes()).padStart(2,'0');
-    return `<article class="game ${String(g.id)===String(freshId)?'fresh':''}"><header><b>第${no}半荘</b><span class="hint">起家 ${esc(nameOf(dealer))}・${hm}　<button type="button" class="btn danger ro-hide" style="padding:2px 8px;font-size:11px" data-del="${g.id}">削除</button></span></header>
-    <div class="res">${rows}</div>${c.out.length?`<div class="hint" style="margin-top:4px">抜け番：${c.out.map(i=>esc(nameOf(i))).join('、')}</div>`:''}${c.tobi.map(([p,b])=>`<div class="tobiLine">飛び賞：${esc(nameOf(p))} → ${esc(nameOf(b))}（${fix(tobiPt())}pt）</div>`).join('')}${c.tied.size?`<div class="hint" style="margin-top:4px">同点は「${TIE_LBL[S.rules.tie]}」で計算</div>`:''}${String(confirmDel)===String(g.id)?`<div class="confirm">この半荘を削除しますか？（30日間はゴミ箱から戻せます）<button type="button" class="btn danger" data-delyes="${g.id}">削除する</button><button type="button" class="btn ghost" data-delno="1">やめる</button></div>`:''}</article>`;
+    return `<article class="game ${String(g.id)===String(freshId)?'fresh':''}"><header><b>${title}</b><span class="hint">起家 ${esc(nameOf(dealer))}・${hm}　<button type="button" class="btn danger ro-hide" style="padding:2px 8px;font-size:11px" data-del="${g.id}">削除</button></span></header>
+    <div class="res">${rows}</div>${c.out.length&&!T2()?`<div class="hint" style="margin-top:4px">抜け番：${c.out.map(i=>esc(nameOf(i))).join('、')}</div>`:''}${c.tobi.map(([p,b])=>`<div class="tobiLine">飛び賞：${esc(nameOf(p))} → ${esc(nameOf(b))}（${fix(tobiPt())}pt）</div>`).join('')}${c.tied.size?`<div class="hint" style="margin-top:4px">同点は「${TIE_LBL[S.rules.tie]}」で計算</div>`:''}${String(confirmDel)===String(g.id)?`<div class="confirm">この半荘を削除しますか？（30日間はゴミ箱から戻せます）<button type="button" class="btn danger" data-delyes="${g.id}">削除する</button><button type="button" class="btn ghost" data-delno="1">やめる</button></div>`:''}</article>`;
   }).join('');
   freshId=null;
 }
+$('histFilter').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; histF=b.dataset.v; renderGames(); });
 $('gameList').addEventListener('click',e=>{
   const d=e.target.closest('[data-del]'), y=e.target.closest('[data-delyes]'), no=e.target.closest('[data-delno]');
   if(d){ confirmDel=d.dataset.del; renderGames(); }
@@ -512,7 +644,8 @@ function renderTotal(){
   $('yenCards').className='big'+(n===3?' three':'');
   $('yenCards').innerHTML=ord.map(i=>`<div class="who"><div class="n">${esc(nameOf(i))}</div><div class="y ${cls(fin[i])}">${fmtYen(fin[i])}</div><div class="p">${fmtPt(all[i])}pt${fee[i]?`・場代 −${fee[i].toLocaleString('ja-JP')}円`:''}</div></div>`).join('');
   const head=`<tr><th>名前<small style="display:block;font-weight:500">着順</small></th><th>半荘</th><th>チップ</th><th>合計pt</th><th>金額${feeTotal?'<small style="display:block;font-weight:500">場代込み</small>':''}</th></tr>`;
-  const body=ord.map(i=>`<tr><td class="nm">${esc(nameOf(i))}<small>${rk[i].join('-')}${outs[i]?`・抜${outs[i]}`:''}</small></td><td class="${cls(tot[i])}">${fmtPt(tot[i])}</td><td class="${cls(chipPt[i])}">${fmtPt(chipPt[i])}</td><td class="${cls(all[i])}"><b>${fmtPt(all[i])}</b></td><td class="yen ${cls(fin[i])}">${fmtYen(fin[i])}${fee[i]?`<small class="feeNote">場代 −${fee[i].toLocaleString('ja-JP')}</small>`:''}</td></tr>`).join('');
+  const sub=i=>T2()?`${rk[i].join('-')}・${played[i]}戦${played[i]?`<br>平均${fmtPt(tot[i]/played[i])}`:''}`:`${rk[i].join('-')}${outs[i]?`・抜${outs[i]}`:''}`;
+  const body=ord.map(i=>`<tr><td class="nm">${esc(nameOf(i))}<small>${sub(i)}</small></td><td class="${cls(tot[i])}">${fmtPt(tot[i])}</td><td class="${cls(chipPt[i])}">${fmtPt(chipPt[i])}</td><td class="${cls(all[i])}"><b>${fmtPt(all[i])}</b></td><td class="yen ${cls(fin[i])}">${fmtYen(fin[i])}${fee[i]?`<small class="feeNote">場代 −${fee[i].toLocaleString('ja-JP')}</small>`:''}</td></tr>`).join('');
   $('totalTable').innerHTML=`<thead>${head}</thead><tbody>${body}</tbody>`;
 }
 // 合計をぴったり保ったまま、重みに応じて円単位で割り振る
@@ -551,14 +684,14 @@ async function archiveCurrent(){
   const t=computeTotals(), id=uuid();
   const arc={id,at:Date.now(),games:S.games.length,feeTotal:t.feeTotal,
     rows:idSeat(t.n).map(i=>({name:nameOf(i),pt:t.all[i],fee:t.fee[i],fin:t.fin[i],ranks:t.rk[i].join('-')})).sort((a,b)=>b.fin-a.fin),
-    snap:clone({rules:S.rules,names:S.names,members:S.members,chips:S.chips,fee:S.fee,seat:S.seat,games:S.games})};
+    snap:clone({rules:S.rules,names:S.names,members:S.members,chips:S.chips,fee:S.fee,seat:S.seat,seatB:S.seatB,games:S.games})};
   if(S.cloud){ // 共有の卓：記録は削除扱いにして「保存済み」の印をつける（ゴミ箱には出ない）
     await Promise.all(S.games.map(g=>{ const d=Object.assign({},g); delete d.id; d.archived=id; return Cloud.setGame(g.id,{deleted:true,data:d}); }));
   }
   S.archives.unshift(arc); if(S.archives.length>50) S.archives.length=50;
   return arc;
 }
-function clearCurrent(){ S.games=[]; S.chips=[]; S.draft={}; S.fee={total:0,mode:S.fee.mode}; }
+function clearCurrent(){ S.games=[]; S.chips=[]; S.draft={}; S.draftB={}; S.fee={total:0,mode:S.fee.mode}; }
 $('resetAll').addEventListener('click',()=>{ $('resetConfirm').hidden=false; });
 $('resetNo').addEventListener('click',()=>{ $('resetConfirm').hidden=true; });
 $('resetYes').addEventListener('click',async()=>{
@@ -599,7 +732,7 @@ $('archiveList').addEventListener('click',async e=>{
       if(S.games.length) await archiveCurrent();
       if(S.cloud) await Promise.all(a.snap.games.map(g=>{ const dd=Object.assign({},g); delete dd.id; delete dd.archived; return Cloud.setGame(g.id,{deleted:false,data:dd}); }));
       const s=clone(a.snap);
-      Object.assign(S,{rules:s.rules,names:s.names,members:s.members,chips:s.chips,fee:s.fee,seat:s.seat,games:s.games,draft:{}});
+      Object.assign(S,{rules:s.rules,names:s.names,members:s.members,chips:s.chips,fee:s.fee,seat:s.seat,seatB:s.seatB,games:s.games,draft:{},draftB:{}});
       S.archives=S.archives.filter(x=>x.id!==a.id); normalize(); arcConfirm=null; arcOpen=null;
       arcMsg=`${fmtDT(a.at)}の精算を戻しました。対局タブで続きを記録できます`; update();
       setTimeout(()=>{ const b=$('archiveList'); if(b) b.scrollIntoView({behavior:'smooth',block:'start'}); },0);
@@ -607,7 +740,7 @@ $('archiveList').addEventListener('click',async e=>{
   }
   renderArchives();
 });
-$('startFresh').addEventListener('click',()=>{ S.games=[]; S.chips=[]; S.draft={}; S.fee={total:0,mode:'equal'}; S.names=['','','','','','']; S.members=N(); S.seat=defaultSeat(); S.sample=false; show('game'); update(); openSettings(); setTimeout(()=>{const f=$('name0'); if(f) f.focus(); },50); });
+$('startFresh').addEventListener('click',()=>{ S.games=[]; S.chips=[]; S.draft={}; S.draftB={}; S.fee={total:0,mode:'equal'}; S.names=Array(T2()?MAXM:6).fill(''); S.members=T2()?2*N():N(); S.seat=defaultSeat(); S.seatB=defaultSeatB(); S.sample=false; show('game'); update(); openSettings(); setTimeout(()=>{const f=$('name0'); if(f) f.focus(); },50); });
 
 /* ---------- 撮影読み取り ---------- */
 // 役割の名前は「卓の表示の位置」（自分・右・向かい・左）。三麻では北の席が空くので、向かいや左が相手になることがある
@@ -622,7 +755,7 @@ function scanShooter(){ if(scan) return scan.shooter; const st=seated(); return 
 //   相手は右→向かい→左の順に回って先に来る方が下家、次が上家（打つ順は反時計回り）。
 //   決まらないときは、前回の結果 → 「北が空席」の順に仮に決め、確認画面で直せる。
 let lastEmpty=null, chosenEmpty=null;  // chosenEmpty：撮影前に選んだ空席の位置  // {sh:撮影者, e:空席の位置(1=右,2=向かい,3=左)}
-function defaultEmpty(sh){ const w=S.seat[sh]; if(lastEmpty&&lastEmpty.sh===sh) return lastEmpty.e; return w>=0?(7-w)%4||3:3; }
+function defaultEmpty(sh){ const w=SEAT()[sh]; if(lastEmpty&&lastEmpty.sh===sh) return lastEmpty.e; return w>=0?(7-w)%4||3:3; }
 function roleOffs(e){
   if(N()===4) return {self:0,shimocha:1,toimen:2,kamicha:3};
   if(e==null) e=scan&&scan.empty!=null?scan.empty:defaultEmpty(scanShooter());
@@ -632,7 +765,7 @@ function roleOffs(e){
 let scan=null;
 // 以前の検証用に保存していた撮影データは削除する
 try{ indexedDB.deleteDatabase('jansou-shots'); }catch(e){}
-function playerFor(role){ const off=roleOffs()[role], sh=scanShooter(); return S.seat.indexOf((S.seat[sh]+off)%N()); }
+function playerFor(role){ const off=roleOffs()[role], sh=scanShooter(), sa=SEAT(); return sa.indexOf((sa[sh]+off)%N()); }
 // 写真（または重ね合わせた画像）を読み取り、合計が合う候補の値を作る
 function analyzeScan(src){ return analyzeRes(SegOCR.read(src)); }
 // 三麻の空席の位置を決める（force＝確認画面で人が選んだ位置）
@@ -860,7 +993,7 @@ function renderScan(redraw,rows){
     $('emptyHint').textContent=chosenEmpty!=null?'撮影の前に選んだ位置です。間違えたときは選び直してください。':scan.ambiguous?'合計からは決めきれませんでした。空いている席の表示を確かめてください。':'合計から判定しました。違っていたら選び直してください。'; }
   if(!$('scanRows').contains(document.activeElement)){
     $('scanRows').innerHTML=Object.keys(roleOffs()).map(k=>{ const p=playerFor(k), v=scan.vals[k], miss=!!v.miss;
-      return `<div class="entry ${miss?'miss':''}"><div class="nm">${esc(nameOf(p))}<small>${WINDS[S.seat[p]]}家</small></div>
+      return `<div class="entry ${miss?'miss':''}"><div class="nm">${esc(nameOf(p))}<small>${WINDS[SEAT()[p]]}家</small></div>
       <div class="role">${roleLbl(k)}${miss?`・<span class="raw">${scan.raw[k]?'読み取り「'+esc(scan.raw[k])+'」':'見つかりませんでした'}</span>`:(scan.note[k]?`・<span class="raw">${scan.note[k]}（読み取り「${esc(scan.raw[k]||'—')}」）</span>`:'')}</div>
       ${stepperHTML('scan:'+k,scanVal(k),v.v==='',esc(nameOf(p)))}</div>`; }).join('');
   }
@@ -885,7 +1018,7 @@ $('camBtn').addEventListener('click',()=>{ scan=null; chosenEmpty=null; $('scanB
   const st=seated();
   $('shooterTitle').textContent='撮影するのは誰？'; $('shooterHint').textContent='撮影する人の手元の表示を「自分」として、ほかの席を割り当てます。';
   $('shooterList').hidden=false; $('emptyStep').hidden=true;
-  $('shooterList').innerHTML=st.map(i=>`<button type="button" data-p="${i}" ${i===S.shooter?'aria-current="true"':''}><b>${esc(nameOf(i))}</b><small>${WINDS[S.seat[i]]}家</small></button>`).join('');
+  $('shooterList').innerHTML=st.map(i=>`<button type="button" data-p="${i}" ${i===S.shooter?'aria-current="true"':''}><b>${esc(nameOf(i))}</b><small>${WINDS[SEAT()[i]]}家</small></button>`).join('');
   $('shooterDlg').showModal(); });
 $('shooterList').addEventListener('click',e=>{ const b=e.target.closest('[data-p]'); if(!b) return;
   S.shooter=Number(b.dataset.p); save();
@@ -922,7 +1055,7 @@ $('segEmpty').addEventListener('click',e=>{ const b=e.target.closest('button'); 
 $('scanCancel').addEventListener('click',()=>{ scan=null; $('scanBox').hidden=true; });
 $('scanApply').addEventListener('click',()=>{
   if(N()===3&&scan.empty!=null) lastEmpty={sh:scan.shooter,e:scan.empty};  // 同じ人が次に撮るときの判定に使う
-  Object.keys(roleOffs()).forEach(k=>{ const p=playerFor(k), v=scan.vals[k]; if(v.v===''||v.v==='-') return; S.draft['p'+p]=String(parseInt(v.v,10)); });
+  Object.keys(roleOffs()).forEach(k=>{ const p=playerFor(k), v=scan.vals[k]; if(v.v===''||v.v==='-') return; DRAFT()['p'+p]=String(parseInt(v.v,10)); });
   scan=null; $('scanBox').hidden=true; unsample(); blur(); renderEntry(); save();
   $('entryList').scrollIntoView({behavior:'smooth',block:'start'});
 });
@@ -934,7 +1067,7 @@ function uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID()
 function canon(v){ if(Array.isArray(v)) return '['+v.map(canon).join(',')+']';
   if(v&&typeof v==='object') return '{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}';
   return JSON.stringify(v===undefined?null:v); }
-const sharedOf=s=>({rules:s.rules,names:s.names,members:s.members,chips:s.chips,seat:s.seat,fee:s.fee,archives:s.archives||[],ts:s.ts||{}});
+const sharedOf=s=>({rules:s.rules,names:s.names,members:s.members,chips:s.chips,seat:s.seat,seatB:s.seatB,fee:s.fee,archives:s.archives||[],ts:s.ts||{}});
 // 参加している卓の一覧は10件ずつ表示し、それより多いときは「次の10件を表示」で開いていく
 const TBL_PAGE=10; let shareShown=TBL_PAGE, pickShown=TBL_PAGE;
 const moreBtn=(rest,attr)=>rest>0?`<button type="button" class="btn ghost more-btn" ${attr}>${rest>TBL_PAGE?`次の${TBL_PAGE}件を表示<small>（残り${rest}件）</small>`:`残り${rest}件を表示`}</button>`:'';
@@ -1205,7 +1338,7 @@ async function viewLoop(){
 
 /* ---------- 成績（この卓のメンバー全員） ---------- */
 const statsF={fee:true};
-const SERIES=['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300'];  // メンバー1〜6の色（色覚の違いでも見分けやすい並び）
+const SERIES=['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#7b5ac8','#c0392b','#0f8fa0','#8a6d1f','#5f6b73','#b8417a'];  // メンバー1〜12の色
 // ひとつの精算（今の記録、または過去の精算）を全員分まとめて計算する
 function evalSession(st){
   const saved=S;
