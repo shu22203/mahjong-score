@@ -423,3 +423,14 @@ table.cmp td small.sub2{display:block;font-size:10px;color:var(--muted);font-wei
 
 .tile.sm.wide{font-size:11px;letter-spacing:-.05em}
 .tblseg{display:grid;grid-template-columns:1fr 1fr}
+/* 撮影の枠：横長の帯の外を暗くして、点数表示を合わせる場所を示す */
+.live-view{position:relative;flex:1;min-height:0;display:flex;overflow:hidden}
+.live-view video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.live-band{position:absolute;pointer-events:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.55);border-radius:6px}
+.live-band .c{position:absolute;width:22px;height:22px;border:3px solid #fff}
+.live-band .tl{left:-2px;top:-2px;border-right:0;border-bottom:0;border-top-left-radius:6px}
+.live-band .tr{right:-2px;top:-2px;border-left:0;border-bottom:0;border-top-right-radius:6px}
+.live-band .bl{left:-2px;bottom:-2px;border-right:0;border-top:0;border-bottom-left-radius:6px}
+.live-band .br{right:-2px;bottom:-2px;border-left:0;border-top:0;border-bottom-right-radius:6px}
+.live-band span{position:absolute;left:50%;top:calc(100% + 10px);transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.live.denied .live-view{display:none}

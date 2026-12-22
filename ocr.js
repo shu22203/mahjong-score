@@ -124,7 +124,9 @@ const SegOCR=(function(){
   const quality=g=>g.chars.filter(ch=>/\d/.test(ch)).length*10+(g.value!=null?50:0)+g.digits.length;
   // 読み方を変えた複数の結果を、表示の位置ごとにまとめて一番よく読めたものを残す
   function runAll(cv){
-    const base=Math.max(1,Math.round(Math.min(cv.width,cv.height)/450));
+    // 線の太さに合わせた処理の強さ。横長に切り抜いた画像（撮影の枠）は横幅を基準にする
+    const ref=cv.width/cv.height>2?cv.width:Math.min(cv.width,cv.height);
+    const base=Math.max(1,Math.round(ref/450));
     const out=[];
     [['red',0],['redhi',0],['bright',base],['bright',Math.round(base*1.5)+1]].forEach(([mode,rad])=>{
       analyze(cv,mode,rad).forEach(g=>{

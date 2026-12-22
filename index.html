@@ -16,8 +16,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<script src="move.js?v=68"></script>
-<link rel="stylesheet" href="style.css?v=68">
+<script src="move.js?v=69"></script>
+<link rel="stylesheet" href="style.css?v=69">
 </head>
 <body>
 <div class="wrap">
@@ -283,7 +283,10 @@
 </dialog>
 
 <dialog id="liveCam" class="live" aria-label="点数表示の読み取り">
-  <video id="liveVideo" playsinline muted autoplay></video>
+  <div class="live-view" id="liveView">
+    <video id="liveVideo" playsinline muted autoplay></video>
+    <div class="live-band" id="liveBand" hidden><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i><span>点数表示を枠の左右いっぱいに</span></div>
+  </div>
   <div class="live-ui">
     <p class="live-msg" id="liveMsg"></p>
     <p class="live-read" id="liveRead"></p>
@@ -310,10 +313,10 @@
     </div>
   </div>
 </dialog>
-<script src="config.js?v=68"></script>
-<script src="cloud.js?v=68"></script>
-<script src="ocr.js?v=68"></script>
-<script src="app.js?v=68"></script>
+<script src="config.js?v=69"></script>
+<script src="cloud.js?v=69"></script>
+<script src="ocr.js?v=69"></script>
+<script src="app.js?v=69"></script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>

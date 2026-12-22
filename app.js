@@ -832,9 +832,22 @@ async function runScan(src){
 function stackCanvas(w,h){ const sc=Math.min(1,1600/w); const cv=document.createElement('canvas'); cv.width=Math.round(w*sc); cv.height=Math.round(h*sc); return cv; }
 function stackBegin(cv){ const cx=cv.getContext('2d',{willReadFrequently:true}); cx.globalCompositeOperation='source-over'; cx.fillStyle='#000'; cx.fillRect(0,0,cv.width,cv.height); cx.globalCompositeOperation='lighten'; return cx; }
 const readKey=a=>a.ks.map(k=>a.vals[k].v).join(',');
+// 撮影の枠：点数表示は横に細長いので、画面の上下は使わず、横長の帯だけを読む。
+// 枠の表示は横:縦＝3:1、読み取りは少し余裕を持たせて 2.4:1 の範囲（上下に傾いても入るように）
+const BAND_SHOW=3, BAND_READ=2.4;
+function bandRect(w,h,ar){ const bh=Math.min(h,Math.round(w/ar)); return {x:0,y:Math.round((h-bh)/2),w,h:bh}; }
 const Live=(()=>{
   let stream=null, run=0, manual=false, ic=null, camNote='', tries=0;
   const dlg=$('liveCam'), video=$('liveVideo');
+  // 映像の上に枠を重ねる（映像は縦横比を保って表示されるので、実際に映っている範囲に合わせる）
+  function placeBand(){
+    const b=$('liveBand'), vw=video.videoWidth, vh=video.videoHeight;
+    if(!vw||!vh||dlg.classList.contains('denied')){ b.hidden=true; return; }
+    const cw=video.clientWidth, ch=video.clientHeight, k=Math.min(cw/vw,ch/vh), dw=vw*k, dh=vh*k;
+    const r=bandRect(dw,dh,BAND_SHOW);
+    Object.assign(b.style,{left:((cw-dw)/2+r.x)+'px',top:(video.offsetTop+(ch-dh)/2+r.y)+'px',width:r.w+'px',height:r.h+'px'}); b.hidden=false;
+  }
+  video.addEventListener('loadedmetadata',placeBand); video.addEventListener('resize',placeBand); addEventListener('resize',()=>{ if(dlg.open) placeBand(); });
   const nextFrame=()=>new Promise(r=>video.requestVideoFrameCallback?video.requestVideoFrameCallback(()=>r()):requestAnimationFrame(()=>r()));
   const msg=(t,read)=>{ $('liveMsg').textContent=t; if(read!=null) $('liveRead').innerHTML=read; };
   function stop(){ run++; if(stream) stream.getTracks().forEach(t=>t.stop()); stream=null; video.srcObject=null; }
@@ -866,7 +879,7 @@ const Live=(()=>{
         msg(tries>1?'まだカメラを使えません。設定を変えたあと再読み込みして、もう一度「卓の点数表示を撮影」を押してください。':'許可の設定を変えるか、下の「写真を撮って読み取る」を使ってください。','');
       } else msg('カメラを起動できませんでした（ほかのアプリが使っている可能性があります）。下のボタンから写真を撮ってください。','');
       return true; }
-    video.srcObject=stream; try{ await video.play(); }catch(e){}
+    video.srcObject=stream; try{ await video.play(); }catch(e){} placeBand();
     await tuneCamera(stream.getVideoTracks()[0]);
     loop(++run); return true;
   }
@@ -883,11 +896,16 @@ const Live=(()=>{
         await track.applyConstraints({advanced:[{exposureMode:'manual',exposureTime:t}]}); camNote+=`露光 ${Math.round(t/10)/1000}秒`; }
       else camNote+='露光は自動'; }catch(e){ camNote+='露光の変更不可'; }
     try{ if(window.ImageCapture){ ic=new ImageCapture(track); camNote+='・写真撮影あり'; } else camNote+='・写真撮影なし'; }catch(e){ ic=null; }
+    // ピントと明るさの基準を画面の中央（枠の中）に合わせる（対応機種のみ）
+    try{ if(caps.focusMode&&caps.focusMode.includes('continuous')) await track.applyConstraints({advanced:[{focusMode:'continuous'}]}); }catch(e){}
+    try{ await track.applyConstraints({advanced:[{pointsOfInterest:[{x:.5,y:.5}]}]}); }catch(e){}
   }
   async function photoCanvas(){
     if(!ic) return null;
     try{ const blob=await ic.takePhoto(); const bmp=await createImageBitmap(blob);
-      const cv=stackCanvas(bmp.width,bmp.height); cv.getContext('2d',{willReadFrequently:true}).drawImage(bmp,0,0,cv.width,cv.height); return cv; }
+      // 写真も映像と同じ向きなら、同じ横長の範囲だけを使う
+      const same=(bmp.width>bmp.height)===(video.videoWidth>video.videoHeight), r=same?bandRect(bmp.width,bmp.height,BAND_READ):{x:0,y:0,w:bmp.width,h:bmp.height};
+      const cv=stackCanvas(r.w,r.h); cv.getContext('2d',{willReadFrequently:true}).drawImage(bmp,r.x,r.y,r.w,r.h,0,0,cv.width,cv.height); return cv; }
     catch(e){ ic=null; camNote+='（写真撮影に失敗したため映像のみ）'; return null; }
   }
   // 読み取りは0.4秒ごと。人ごとに「はっきり読めた数字」を直近の結果から集めて多数決し、
@@ -909,8 +927,9 @@ const Live=(()=>{
   }
   async function loop(id){
     while(video.readyState<2&&id===run) await new Promise(r=>setTimeout(r,50));
-    const cv=stackCanvas(video.videoWidth,video.videoHeight); let tries=0; const hist=[];
-    msg(`点数表示が画面の横幅いっぱいに入るくらいまで近づけてください。${N()}人の合計が合うと自動で読み取ります。`);
+    const br=bandRect(video.videoWidth,video.videoHeight,BAND_READ);
+    const cv=stackCanvas(br.w,br.h); let tries=0; const hist=[];
+    msg(`点数表示を枠の左右いっぱいに合わせてください。${N()}人の合計が合うと自動で読み取ります。`);
     const showRead=(ks,pick)=>{ $('liveRead').innerHTML=ks.map(k=>`<span>${roleLbl(k).replace(/（.*）/,'')} <b>${pick[k]?esc(String(pick[k].v*100)):'—'}</b>${pick[k]?' ✓':''}</span>`).join(''); };
     const consider=(a,src,mode)=>{
       hist.push(exactReads(a)); if(hist.length>12) hist.shift();
@@ -924,7 +943,7 @@ const Live=(()=>{
     };
     while(id===run){
       const cx=stackBegin(cv), t0=performance.now(); let nf=0;
-      while(id===run&&performance.now()-t0<400){ cx.drawImage(video,0,0,cv.width,cv.height); nf++;
+      while(id===run&&performance.now()-t0<400){ cx.drawImage(video,br.x,br.y,br.w,br.h,0,0,cv.width,cv.height); nf++;
         await nextFrame(); }
       if(id!==run) return;
       cx.globalCompositeOperation='source-over';
