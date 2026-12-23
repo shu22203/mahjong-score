@@ -27,59 +27,59 @@ function scores(points, options = {}, extra = {}) {
   return Array.from(scorebook(options).calc(game).score);
 }
 
-test('500-point remainders below the return score round down', () => {
+test('返し点未満の持ち点でも末尾500点は切り捨てる', () => {
   const book = scorebook();
   for (const [points, expected] of [[500,-30],[10500,-20],[20500,-10],[28500,-2],[29500,-1]]) {
     assert.equal(book.toPt(points), expected, `${points} points`);
   }
 });
 
-test('500 and 600 points form the rounding boundary on both sides of the return score', () => {
+test('返し点の上下とも500点以下は切り捨て、600点以上は切り上げる', () => {
   const book = scorebook();
   for (const [points, expected] of [[29400,-1],[29500,-1],[29600,0],[30000,0],[30400,0],[30500,0],[30600,1]]) {
     assert.equal(book.toPt(points), expected, `${points} points`);
   }
 });
 
-test('negative holdings use the same rounding intervals', () => {
+test('持ち点がマイナスでも同じ境界で五捨六入する', () => {
   const book = scorebook();
   for (const [points, expected] of [[-1600,-32],[-1500,-32],[-1400,-31],[-600,-31],[-500,-31],[-400,-30],[0,-30]]) {
     assert.equal(book.toPt(points), expected, `${points} points`);
   }
 });
 
-test('holdings are rounded before a custom return score is subtracted', () => {
+test('返し点に端数があっても持ち点を五捨六入してから差し引く', () => {
   const book = scorebook({ ret: 30500 });
   assert.equal(book.toPt(29500), -1.5);
   assert.equal(book.toPt(29600), -0.5);
   assert.equal(book.toPt(30600), 0.5);
 });
 
-test('four-player settlement assigns rounding differences to the top player', () => {
+test('四麻では他家を五捨六入した端数をトップで調整する', () => {
   const actual = scores([40000,29500,20500,10000]);
   assert.deepEqual(actual, [61,9,-20,-50]);
   assert.equal(actual.reduce((a,b) => a+b, 0), 0);
 });
 
-test('three-player settlement rounds 39500 down against a 40000 return score', () => {
+test('三麻の40,000点返しでは39,500点を39,000点として計算する', () => {
   const actual = scores([50000,39500,15500], { players: 3 });
   assert.deepEqual(actual, [36,-1,-35]);
   assert.equal(actual.reduce((a,b) => a+b, 0), 0);
 });
 
-test('a 500-point remainder on the top player alone does not change settlement', () => {
+test('トップだけに末尾500点があっても他家の合計から精算する', () => {
   assert.deepEqual(scores([40500,29900,19600,10000]), [60,10,-20,-50]);
 });
 
-test('tied top players share the total after rounding the other players', () => {
+test('トップ同点の分け合いでは他家を五捨六入した後の合計を等分する', () => {
   assert.deepEqual(scores([35000,35000,19500,10500], { tie: 'split' }), [35.5,35.5,-21,-50]);
 });
 
-test('waiting members are excluded from settlement', () => {
+test('待機中のメンバーは精算に含めない', () => {
   assert.deepEqual(scores([null,40000,29500,null,20500,10000], {}, { seat: [-1,0,1,-1,2,3] }), [null,61,9,null,-20,-50]);
 });
 
-test('other rounding modes retain their existing settlement behavior', () => {
+test('五捨六入以外の端数処理は従来どおり精算する', () => {
   assert.deepEqual(scores([40000,29500,20500,10000], { round: 'shisha' }), [61,9,-20,-50]);
   assert.deepEqual(scores([40000,29500,20500,10000], { round: 'kirisute' }), [59,10,-19,-50]);
   assert.deepEqual(scores([40000,29500,20500,10000], { round: 'none' }), [60,9.5,-19.5,-50]);
