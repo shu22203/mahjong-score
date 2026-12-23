@@ -117,14 +117,17 @@ const rateYen=()=>Math.round(rate()*1000)/10;   // 1000点あたりの円（0.75
 const umaArr=()=>S.rules.uma==='custom'?S.rules.umaCustom.slice(0,N()).map(Number):UMA[N()][S.rules.uma]||UMA[N()].none;
 const oka=()=>(S.rules.ret-S.rules.start)*N()/1000;
 
-function toPt(diff){
-  const r=S.rules.round, sg=diff<0?-1:1, a=Math.abs(diff);
+function toPt(points){
+  const r=S.rules.round;
+  if(r==='gosha'){
+    // Rounding the absolute difference would treat 29500 as 30000 on a 30000 return.
+    const k=Math.floor(points/1000), rem=points-k*1000;
+    return k+(rem>=600?1:0)-S.rules.ret/1000;
+  }
+  const diff=points-S.rules.ret, sg=diff<0?-1:1, a=Math.abs(diff);
   if(r==='none') return sg*a/1000;
   const k=Math.floor(a/1000), rem=a-k*1000;
-  let v=k;
-  if(r==='gosha'&&rem>=600) v=k+1;
-  if(r==='shisha'&&rem>=500) v=k+1;
-  return sg*v;
+  return sg*(k+(r==='shisha'&&rem>=500?1:0));
 }
 const fix=v=>Math.round(v*10)/10;
 const tobiPt=()=>S.rules.tobi?(Number(S.rules.tobiPt)||0):0;
@@ -155,7 +158,7 @@ function calc(g){
   });
   const topGroup=(tie==='split')?groups[0]:[order[0]];
   let others=0;
-  order.forEach(p=>{ if(topGroup.includes(p)) return; score[p]=fix(toPt(g.pts[p]-S.rules.ret)+shared[p]); others+=score[p]; });
+  order.forEach(p=>{ if(topGroup.includes(p)) return; score[p]=fix(toPt(g.pts[p])+shared[p]); others+=score[p]; });
   const topTotal=-others; let given=0;
   topGroup.forEach((p,k)=>{ score[p]=k<topGroup.length-1?fix(topTotal/topGroup.length):fix(topTotal-given); given+=score[p]; });
   // 飛び賞：飛んだ人から飛ばした人へ

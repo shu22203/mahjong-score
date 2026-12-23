@@ -27,3 +27,11 @@ Supabase（データベース＋ログイン）を使います。設定するま
 - `cloud.js` … Supabase とのやり取り
 - `lib/supabase.js` … supabase-js（MIT License、`lib/supabase.LICENSE`）
 - 閲覧リンク `?view=…` はログイン不要で見るだけ、招待リンク `?join=…` はログインして参加
+
+## 計算のテスト
+
+Node.js 18以上で実行できます。
+
+```sh
+node --test tests/score.test.cjs
+```

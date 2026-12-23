@@ -186,7 +186,7 @@
         </div>
         <div class="row"><span class="lbl">端数処理</span>
           <div class="seg" id="segRound"><button type="button" data-v="gosha">五捨六入</button><button type="button" data-v="shisha">四捨五入</button><button type="button" data-v="kirisute">切り捨て</button><button type="button" data-v="none">小数で計算</button></div>
-          <span class="hint">1000点＝1ptに換算するときの百の位の扱い。トップは他家の合計で調整します。</span>
+          <span class="hint">1000点＝1ptに換算するときの百の位の扱い。五捨六入は持ち点を丸めてから返し点を引きます。トップは他家の合計で調整します。</span>
         </div>
         <div class="row"><span class="lbl">同点のとき</span>
           <div class="seg" id="segTie"><button type="button" data-v="kicha">起家優先</button><button type="button" data-v="kamicha">上家取り</button><button type="button" data-v="split">分け合い</button></div>
@@ -316,7 +316,7 @@
 <script src="config.js?v=69"></script>
 <script src="cloud.js?v=69"></script>
 <script src="ocr.js?v=69"></script>
-<script src="app.js?v=69"></script>
+<script src="app.js?v=70"></script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>
